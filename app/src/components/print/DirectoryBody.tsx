@@ -43,6 +43,8 @@ export function DirectoryBody({
   overviewTree,
   highlight,
   detail,
+  treeShare = TREE_SHARE,
+  treeCap = 0.6,
   onFit,
 }: {
   widthMm: number
@@ -57,16 +59,21 @@ export function DirectoryBody({
   overviewTree: Tree
   highlight: Set<string> | null
   detail: Detail
-  /** Font size in mm, or null if the directory does not fit even in small print */
-  onFit: (fontMm: number | null) => void
+  /** Share of the height the tree may take, and its largest scale relative to the paper */
+  treeShare?: number
+  treeCap?: number
+  /** Font size of the list in mm (null if it does not fit even in small print) and the scale of the tree */
+  onFit: (fontMm: number | null, treeScale: number) => void
 }) {
   const { t } = useI18n()
   const directory = useMemo(() => (layout ? buildDirectory(tree, index, layout) : []), [tree, index, layout])
 
   // The small tree: as large as possible within its share of the height
   const showTree = !!overview && overview.cards.length > 0
+  const listEmpty = directory.length === 0
+  const share = listEmpty ? 1 : treeShare
   const treeScale = showTree
-    ? Math.min((widthMm * PX_PER_MM) / overview.width, (heightMm * TREE_SHARE * PX_PER_MM) / overview.height, 0.6 * k)
+    ? Math.min((widthMm * PX_PER_MM) / overview.width, (heightMm * share * PX_PER_MM) / overview.height, treeCap * k)
     : 0
   const treeMm = showTree ? (overview.height * treeScale) / PX_PER_MM : 0
 
@@ -107,12 +114,12 @@ export function DirectoryBody({
       if (!best) {
         el.style.columnCount = String(Math.max(1, Math.round(widthMm / 60)))
         el.style.fontSize = '1.2mm'
-        report.current(null)
+        report.current(null, treeScale)
         return
       }
       el.style.columnCount = String(best.count)
       el.style.fontSize = `${best.mm * SAFETY}mm`
-      report.current(best.mm * SAFETY)
+      report.current(best.mm * SAFETY, treeScale)
     }
     fit()
     // Measure again once the fonts are there
@@ -120,7 +127,12 @@ export function DirectoryBody({
     return () => {
       cancelled = true
     }
-  }, [layout, directory, detail, widthMm, heightMm, treeMm, k])
+  }, [layout, directory, detail, widthMm, heightMm, treeMm, k, treeScale])
+
+  // Only the tree: nothing to fit
+  useLayoutEffect(() => {
+    if (layout && listEmpty) report.current(4, treeScale)
+  }, [layout, listEmpty, treeScale])
 
   const name = (id: string | null) => (id ? (index.byId.get(id)?.name ?? '') : '')
   const parentsLabel = (parents: string[]) => {
@@ -128,6 +140,14 @@ export function DirectoryBody({
     if (!b) return name(parents[0])
     if (a.surname && a.surname === b.surname) return t.relation.pair(a.given, `${b.given} ${b.surname}`)
     return t.relation.pair(name(parents[0]), name(parents[1]))
+  }
+
+  if (listEmpty) {
+    return (
+      <div className="grid h-full place-items-center">
+        {showTree && <TreeDrawing layout={overview} scale={treeScale} tree={overviewTree} highlight={highlight} zoom />}
+      </div>
+    )
   }
 
   return (

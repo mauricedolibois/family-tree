@@ -6,7 +6,7 @@ export const PAPERS = ['A4', 'A3', 'A2', 'A1', 'P40x50'] as const
 export type Paper = (typeof PAPERS)[number]
 export type Orientation = 'portrait' | 'landscape'
 export type Content = 'line' | 'relation' | 'all'
-export type SheetStyle = 'tree' | 'directory'
+export type SheetStyle = 'tree' | 'wheel' | 'directory'
 export type Detail = 'years' | 'dates' | 'all'
 export type HeadingTexts = { kicker?: string; title?: string; subtitle?: string }
 
@@ -24,6 +24,10 @@ export type PosterSettings = {
   linePerson: string | null
   /** The two people of an exported relation */
   pair: { from: string; to: string } | null
+  /** Family wheel and tree: the person whose family is in the focus */
+  focus?: string | null
+  /** Tree: siblings wrap into rows (null: chosen by size) */
+  compact?: boolean | null
 }
 
 const MAX_TEXT = 500
@@ -38,7 +42,7 @@ export function parsePosterSettings(raw: unknown): PosterSettings | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
   const r = raw as Record<string, unknown>
   const content = oneOf(r.content, ['line', 'relation', 'all'] as const)
-  const style = oneOf(r.style, ['tree', 'directory'] as const)
+  const style = oneOf(r.style, ['tree', 'wheel', 'directory'] as const)
   const detail = oneOf(r.detail, ['years', 'dates', 'all'] as const)
   if (!content || !style || !detail || typeof r.withTree !== 'boolean') return null
   const texts: HeadingTexts = {}
@@ -61,5 +65,7 @@ export function parsePosterSettings(raw: unknown): PosterSettings | null {
     texts,
     linePerson: id(r.linePerson),
     pair: from && to ? { from, to } : null,
+    focus: id(r.focus),
+    compact: typeof r.compact === 'boolean' ? r.compact : null,
   }
 }

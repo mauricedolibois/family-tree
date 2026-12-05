@@ -125,7 +125,7 @@ describe('Poster tokens and settings', () => {
     expect(posters.isPosterToken('../../etc/passwd')).toBe(false)
   })
   it('settings are checked and cut to size', () => {
-    expect(parsePosterSettings(SETTINGS)).toEqual(SETTINGS)
+    expect(parsePosterSettings(SETTINGS)).toEqual({ ...SETTINGS, focus: null, compact: null })
     expect(parsePosterSettings({ ...SETTINGS, style: 'evil' })).toBeNull()
     expect(parsePosterSettings('x')).toBeNull()
     const long = parsePosterSettings({ ...SETTINGS, texts: { title: 'x'.repeat(2000), other: 1 }, paper: 'A9' })

@@ -43,12 +43,12 @@ export function TreeDrawing({
           drawKey="druck"
           still
         />
-        {layout.cards.map((c) => {
+        {layout.cards.map((c, i) => {
           const person = tree.members[c.id]
           if (!person) return null
           return (
             <PersonCard
-              key={c.id}
+              key={`${c.id}:${i}`}
               person={person}
               box={c}
               state={highlight?.has(c.id) ? 'line' : 'normal'}

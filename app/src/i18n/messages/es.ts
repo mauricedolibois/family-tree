@@ -345,6 +345,23 @@ export const es: Messages = {
       `Póster con QR guardado y descargado como JPG. «Imprimir» pone el mismo código en el PDF. Enlace: ${url}`,
     qrFailed: 'No se pudo guardar el póster con QR. Inténtalo de nuevo.',
     qrCaption: 'Escanea para tener este póster en tu móvil',
+    styleWheel: 'Rueda familiar',
+    wheelHint:
+      'La pareja mayor en el centro, cada generación un anillo más afuera, cada rama de su color. Así caben muchas personas en el póster con letra legible.',
+    focusOn: (name) => `Destacar a ${name}`,
+    focusHint:
+      'Los padres de esta persona forman el centro y su familia recibe mucho espacio y letra más grande. Quien no está en la rueda aparece en pequeño debajo. Elige otra persona en el árbol.',
+    wheelPt: (base, focus) =>
+      focus ? `Nombres a unos ${base} pt, en lo destacado ${focus} pt.` : `Nombres a unos ${base} pt.`,
+    wheelTooMuch: 'La rueda no cabe así en la hoja. Elige una parte o un papel más grande.',
+    alsoInFamily: 'También en la familia:',
+    familyWith: (name) => `Familia con ${name}`,
+    readableClose: ' Legible de cerca.',
+    wheelSmaller: ' Se agranda destacando a alguien, con una parte del árbol o en el índice.',
+    focusTreeHint: 'La familia de esta persona se resalta en dorado. Elige otra persona en el árbol.',
+    compactTree: 'Ahorrar espacio',
+    compactTreeHint:
+      'Para familias grandes: las filas de hermanos siguen en una segunda fila, quien no tiene hijos aparece debajo. Así el árbol usa también la altura.',
     kicker: (family) => `Árbol genealógico ${family}`,
     pedigreeOf: (name) => `Árbol de antepasados de ${name}`,
     peopleInGenerations: (people, generations) =>
