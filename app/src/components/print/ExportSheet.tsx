@@ -12,6 +12,9 @@ import { flushSync } from 'react-dom'
 import { ArrowLeft, Download, ImageDown, Printer, QrCode as QrIcon, RotateCcw, Share2 } from 'lucide-react'
 import { lineageOf, lineageView, lineDepth, subTree, type Tree } from '@/family/model'
 import { CARD_SLOT, topGenerations } from '@/family/directory'
+import { focusFamily } from '@/family/focus'
+import { buildChart } from '@/family/familyUnits'
+import { fitWrapped } from '@/family/layout/wrapped'
 import { findConnection } from '@/family/kinship'
 import { describeLineScope, splitName } from '@/family/format'
 import type { TreeLayout } from '@/family/layout/types'
@@ -26,6 +29,7 @@ import { INTL_TAG } from '@/i18n/locales'
 import { useI18n } from '@/i18n/I18nProvider'
 import { TreeDrawing } from './TreeDrawing'
 import { DirectoryBody, type Detail } from './DirectoryBody'
+import { WheelBody } from './WheelBody'
 import { Rings } from './Rings'
 import { QrCode } from './QrCode'
 import {
@@ -35,12 +39,13 @@ import {
   renderSheetImage,
   thumbnail,
   uploadQrPoster,
+  webVersion,
   type SheetImage,
 } from './sheetImage'
 import { parsePosterSettings, type PosterSettings } from '@/storage/posterSettings'
 
 type Content = 'line' | 'relation' | 'all'
-type Style = 'tree' | 'directory'
+type Style = 'tree' | 'wheel' | 'directory'
 type Orientation = 'portrait' | 'landscape'
 type Paper = 'A4' | 'A3' | 'A2' | 'A1' | 'P40x50'
 
@@ -63,6 +68,8 @@ const NAME_PX = 16.5
 const READABLE_PT = 6.5
 /** From this size on the directory counts as easy to read, also for older eyes */
 const READABLE_TEXT_PT = 11
+/** From this size on the lying tree can be read standing in front of it */
+const READABLE_CLOSE_PT = 7
 const PT_PER_MM = 72 / 25.4
 const EMPTY_TREE: Tree = { version: 3, rootId: '', members: {} }
 
@@ -175,12 +182,17 @@ function ExportDialog({ preset, onClose }: { preset: PosterSettings | null; onCl
   const [style, setStyle] = useState<Style>(preset?.style ?? 'tree')
   const [detail, setDetail] = useState<Detail>(preset?.detail ?? 'dates')
   const [withTree, setWithTree] = useState(preset?.withTree ?? true)
+  // Family wheel: the family of the selected person (or of a template's) in the focus
+  const focusPerson = known(preset?.focus) ?? linePerson
+  const [withFocus, setWithFocus] = useState(!!known(preset?.focus))
+  const [compactChoice, setCompactChoice] = useState<boolean | null>(preset?.compact ?? null)
   // QR poster (lib/posters.ts): the image is stored and the code on it leads there, to
   // this image only. The code stays on the sheet only as long as it is the saved one.
   const [qrPending, setQrPending] = useState<string | null>(null)
   const [qrPoster, setQrPoster] = useState<{ token: string; key: string } | null>(null)
   /** Directory font in mm; null: does not fit; undefined: not measured yet */
   const [textMm, setTextMm] = useState<number | null | undefined>(undefined)
+  const [focusMm, setFocusMm] = useState<number | null>(null)
   // JPG for photo services
   const sheetRef = useRef<HTMLElement>(null)
   const [imaging, setImaging] = useState<'image' | 'poster' | null>(null)
@@ -224,9 +236,16 @@ function ExportDialog({ preset, onClose }: { preset: PosterSettings | null; onCl
 
   // The poster is made for 40 × 50 cm, portrait
   const directory = style === 'directory'
-  const paper = paperChoice ?? (directory ? 'P40x50' : layout ? bestPaper(layout, lines) : 'A4')
+  const wheel = style === 'wheel'
+  // Large trees: siblings wrap into rows, the childless stand below each other (layout/wrapped.ts)
+  const tooWide = !!layout && namePt(treeScale(layout, 'P40x50', 'portrait', lines)) < READABLE_PT
+  const compactTree = style === 'tree' && (compactChoice ?? tooWide)
+  // These fill the sheet and are made for 40 × 50 cm
+  const fitted = directory || wheel
+  const paper = paperChoice ?? (fitted || compactTree ? 'P40x50' : layout ? bestPaper(layout, lines) : 'A4')
   const orientation =
-    orientationChoice ?? (directory ? 'portrait' : layout ? bestOrientation(layout, paper, lines) : 'landscape')
+    orientationChoice ??
+    (fitted || compactTree ? 'portrait' : layout ? bestOrientation(layout, paper, lines) : 'landscape')
   // What a QR poster stores to be opened again as a template
   const settings: PosterSettings = {
     content,
@@ -238,12 +257,24 @@ function ExportDialog({ preset, onClose }: { preset: PosterSettings | null; onCl
     texts: custom,
     linePerson: content === 'line' ? linePerson : null,
     pair: content === 'relation' ? pair : null,
+    focus: (wheel || style === 'tree') && withFocus ? focusPerson : null,
+    compact: compactTree,
   }
   const baseKey = JSON.stringify([settings, heading])
   const qrToken = qrPending ?? (qrPoster?.key === baseKey ? qrPoster.token : null)
   const posterUrl = qrToken && typeof window !== 'undefined' ? `${window.location.origin}/p/${qrToken}` : null
   const geo = sheetGeometry(paper, orientation, lines, !!qrToken)
-  const scale = layout ? treeScale(layout, paper, orientation, lines) : 1
+  const pageW = geo.treeW * PX_PER_MM
+  const pageH = geo.treeH * PX_PER_MM
+  const wrapped = useMemo(
+    () => (compactTree && layout ? fitWrapped(buildChart(view.tree, index, layout), pageW, pageH) : null),
+    [compactTree, layout, view.tree, index, pageW, pageH],
+  )
+  const scale = wrapped
+    ? Math.min(wrapped.scale, 1.25 * geo.k)
+    : layout
+      ? treeScale(layout, paper, orientation, lines)
+      : 1
   const pt = namePt(scale)
 
   // Poster: the oldest generations that fit side by side with readable names
@@ -253,6 +284,11 @@ function ExportDialog({ preset, onClose }: { preset: PosterSettings | null; onCl
     [directory, withTree, layout, view.tree, perRow],
   )
   const { layout: overview } = useTreeLayout(overviewTree)
+  // Tree with a focus: that family drawn in gold
+  const treeHighlight = useMemo(
+    () => (style === 'tree' && withFocus && focusPerson ? focusFamily(view.tree, index, focusPerson) : view.highlight),
+    [style, withFocus, focusPerson, view.tree, view.highlight, index],
+  )
   const textPt = textMm ? textMm * PT_PER_MM : 0
 
   // A finished image belongs to the sheet as it was; any change makes it stale
@@ -291,9 +327,11 @@ function ExportDialog({ preset, onClose }: { preset: PosterSettings | null; onCl
     await nextFrame()
     try {
       const result = await renderSheetImage(el, geo.w)
-      const preview = await thumbnail(result.blob)
+      // Online goes a copy for phones; the download keeps the full resolution
+      const web = await webVersion(result)
+      const preview = await thumbnail(web.blob)
       const title = heading.title || familyName
-      await uploadQrPoster(treeId, { token, title, settings, ...result }, result.blob, preview)
+      await uploadQrPoster(treeId, { token, title, settings, width: web.width, height: web.height }, web.blob, preview)
       setQrPoster({ token, key: baseKey })
       setImage({ ...result, name: fileName })
       setImageKey(JSON.stringify([baseKey, token]))
@@ -343,6 +381,7 @@ function ExportDialog({ preset, onClose }: { preset: PosterSettings | null; onCl
   }
   const chooseStyle = (s: Style) => {
     setStyle(s)
+    setTextMm(undefined)
     setPaperChoice(null)
     setOrientationChoice(null)
   }
@@ -375,10 +414,45 @@ function ExportDialog({ preset, onClose }: { preset: PosterSettings | null; onCl
               value={style}
               options={[
                 { value: 'tree', label: t.print.styleTree },
+                { value: 'wheel', label: t.print.styleWheel },
                 { value: 'directory', label: t.print.styleDirectory },
               ]}
               onChange={chooseStyle}
             />
+            {wheel && <p className="-mt-2 text-sm leading-snug text-ink-muted">{t.print.wheelHint}</p>}
+            {style === 'tree' && (
+              <div>
+                <Toggle
+                  checked={compactTree}
+                  onChange={(on) => {
+                    setCompactChoice(on)
+                    setPaperChoice(null)
+                    setOrientationChoice(null)
+                  }}
+                >
+                  {t.print.compactTree}
+                </Toggle>
+                <p className="mt-1.5 text-sm leading-snug text-ink-faint">{t.print.compactTreeHint}</p>
+              </div>
+            )}
+            {(wheel || style === 'tree') && focusPerson && (
+              <div>
+                <Toggle
+                  checked={withFocus}
+                  onChange={(on) => {
+                    setWithFocus(on)
+                    setTextMm(undefined)
+                    setPaperChoice(null)
+                    setOrientationChoice(null)
+                  }}
+                >
+                  {t.print.focusOn(splitName(index.byId.get(focusPerson)?.name ?? '').given || '…')}
+                </Toggle>
+                <p className="mt-1.5 text-sm leading-snug text-ink-faint">
+                  {wheel ? t.print.focusHint : t.print.focusTreeHint}
+                </p>
+              </div>
+            )}
             {directory && (
               <>
                 <Segmented
@@ -461,15 +535,29 @@ function ExportDialog({ preset, onClose }: { preset: PosterSettings | null; onCl
             />
             {paper === 'P40x50' && <p className="-mt-2 text-sm leading-snug text-ink-muted">{t.print.posterHint}</p>}
             <p className="text-sm leading-snug text-ink-muted" aria-live="polite">
-              {!layout || (directory && textMm === undefined)
+              {!layout || (fitted && textMm === undefined)
                 ? t.print.layingOut
-                : directory
+                : wheel
                   ? textMm === null
-                    ? t.print.tooMuch
-                    : t.print.textPt(textPt.toLocaleString(INTL_TAG[locale], { maximumFractionDigits: 1 })) +
-                      (textPt < READABLE_TEXT_PT ? t.print.textSmaller : t.print.readable)
-                  : t.print.namePt(pt.toLocaleString(INTL_TAG[locale], { maximumFractionDigits: 1 })) +
-                    (pt < READABLE_PT ? t.print.choosebigger : t.print.readable)}
+                    ? t.print.wheelTooMuch
+                    : t.print.wheelPt(
+                        textPt.toLocaleString(INTL_TAG[locale], { maximumFractionDigits: 1 }),
+                        focusMm
+                          ? (focusMm * PT_PER_MM).toLocaleString(INTL_TAG[locale], { maximumFractionDigits: 1 })
+                          : null,
+                      ) +
+                      (textPt >= READABLE_TEXT_PT
+                        ? t.print.readable
+                        : textPt >= READABLE_CLOSE_PT
+                          ? t.print.readableClose
+                          : t.print.wheelSmaller)
+                  : directory
+                    ? textMm === null
+                      ? t.print.tooMuch
+                      : t.print.textPt(textPt.toLocaleString(INTL_TAG[locale], { maximumFractionDigits: 1 })) +
+                        (textPt < READABLE_TEXT_PT ? t.print.textSmaller : t.print.readable)
+                    : t.print.namePt(pt.toLocaleString(INTL_TAG[locale], { maximumFractionDigits: 1 })) +
+                      (pt < READABLE_PT ? t.print.choosebigger : t.print.readable)}
             </p>
             <div>
               <Button
@@ -477,7 +565,7 @@ function ExportDialog({ preset, onClose }: { preset: PosterSettings | null; onCl
                 className="w-full"
                 icon={<Printer className="h-4 w-4" />}
                 onClick={() => window.print()}
-                disabled={!layout || !!imaging || (directory && !textMm)}
+                disabled={!layout || !!imaging || (fitted && !textMm)}
               >
                 {t.print.print}
               </Button>
@@ -489,7 +577,7 @@ function ExportDialog({ preset, onClose }: { preset: PosterSettings | null; onCl
                 icon={<ImageDown className="h-4 w-4" />}
                 onClick={saveImage}
                 loading={imaging === 'image'}
-                disabled={!layout || !!imaging || (directory && !textMm)}
+                disabled={!layout || !!imaging || (fitted && !textMm)}
               >
                 {imaging === 'image' ? t.print.imaging : t.print.saveImage}
               </Button>
@@ -528,7 +616,7 @@ function ExportDialog({ preset, onClose }: { preset: PosterSettings | null; onCl
                   icon={<QrIcon className="h-4 w-4" />}
                   onClick={createQrPoster}
                   loading={imaging === 'poster'}
-                  disabled={!layout || !!imaging || (directory && !textMm)}
+                  disabled={!layout || !!imaging || (fitted && !textMm)}
                 >
                   {imaging === 'poster' ? t.print.qrCreating : t.print.qrCreate}
                 </Button>
@@ -551,11 +639,25 @@ function ExportDialog({ preset, onClose }: { preset: PosterSettings | null; onCl
             geo={geo}
             qrUrl={posterUrl}
             heading={heading}
-            legend={directory ? 'directory' : 'tree'}
+            legend={style}
             adopted={adoptedIn(layout)}
           >
             {!layout ? (
               <p className="grid h-full place-items-center font-text italic text-ink-muted">{t.print.layingOut}</p>
+            ) : wheel ? (
+              <WheelBody
+                widthMm={geo.treeW}
+                heightMm={geo.treeH}
+                k={geo.k}
+                tree={view.tree}
+                index={index}
+                layout={layout}
+                focusId={withFocus ? focusPerson : null}
+                onFit={(base, focus) => {
+                  setTextMm(base)
+                  setFocusMm(focus)
+                }}
+              />
             ) : directory ? (
               <DirectoryBody
                 widthMm={geo.treeW}
@@ -568,11 +670,16 @@ function ExportDialog({ preset, onClose }: { preset: PosterSettings | null; onCl
                 overviewTree={overviewTree}
                 highlight={view.highlight}
                 detail={detail}
-                onFit={setTextMm}
+                onFit={(font) => setTextMm(font)}
               />
             ) : (
               <div className="grid h-full place-items-center">
-                <TreeDrawing layout={layout} scale={scale} tree={view.tree} highlight={view.highlight} />
+                <TreeDrawing
+                  layout={wrapped?.layout ?? layout}
+                  scale={scale}
+                  tree={view.tree}
+                  highlight={treeHighlight}
+                />
               </div>
             )}
           </Sheet>
@@ -761,7 +868,7 @@ function Sheet({
             <span className="flex items-center" style={{ gap: '0.4em' }}>
               <Rings /> {t.print.married}
             </span>
-            {heading.legendLine && (
+            {legend === 'tree' && heading.legendLine && (
               <span className="flex items-center" style={{ gap: '0.4em' }}>
                 <span
                   className="inline-block"
@@ -770,7 +877,7 @@ function Sheet({
                 {heading.legendLine}
               </span>
             )}
-            {adopted && (
+            {legend === 'tree' && adopted && (
               <span className="flex items-center" style={{ gap: '0.4em' }}>
                 <span
                   className="inline-block"

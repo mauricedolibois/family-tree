@@ -350,6 +350,23 @@ export const fr: Messages = {
       `Affiche QR enregistrée et téléchargée en JPG. « Imprimer » met le même code sur le PDF. Lien : ${url}`,
     qrFailed: 'L’affiche QR n’a pas pu être enregistrée. Merci de réessayer.',
     qrCaption: 'Scanner pour avoir cette affiche sur votre téléphone',
+    styleWheel: 'Roue familiale',
+    wheelHint:
+      'Le couple le plus âgé au centre, chaque génération un anneau plus loin, chaque branche dans sa couleur. Beaucoup de personnes tiennent ainsi sur l’affiche en lettres lisibles.',
+    focusOn: (name) => `Mettre ${name} en avant`,
+    focusHint:
+      'Les parents de cette personne forment le centre, sa famille reçoit beaucoup de place et des lettres plus grandes. Qui n’est pas dans la roue figure en petit dessous. Choisir une autre personne dans l’arbre.',
+    wheelPt: (base, focus) =>
+      focus ? `Noms à environ ${base} pt, mis en avant ${focus} pt.` : `Noms à environ ${base} pt.`,
+    wheelTooMuch: 'La roue ne tient pas ainsi sur la feuille. Choisir une partie ou un papier plus grand.',
+    alsoInFamily: 'Aussi dans la famille :',
+    familyWith: (name) => `Famille avec ${name}`,
+    readableClose: ' Lisible de près.',
+    wheelSmaller: ' Elles grandissent avec une mise en avant, une partie de l’arbre ou le répertoire.',
+    focusTreeHint: 'La famille de cette personne est mise en avant en doré. Choisir une autre personne dans l’arbre.',
+    compactTree: 'Gagner de la place',
+    compactTreeHint:
+      'Pour les grandes familles : les rangées de frères et sœurs continuent sur une deuxième rangée, ceux sans enfants se placent les uns sous les autres. L’arbre utilise aussi la hauteur.',
     kicker: (family) => `Arbre généalogique ${family}`,
     pedigreeOf: (name) => `Ascendance de ${name}`,
     peopleInGenerations: (people, generations) =>

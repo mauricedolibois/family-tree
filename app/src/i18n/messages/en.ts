@@ -342,6 +342,23 @@ export const en: Messages = {
     qrCreated: (url) => `QR poster saved and downloaded as JPG. “Print” puts the same code on the PDF. Link: ${url}`,
     qrFailed: 'The QR poster could not be saved. Please try again.',
     qrCaption: 'Scan to get this poster on your phone',
+    styleWheel: 'Family wheel',
+    wheelHint:
+      'The oldest couple in the middle, each generation a ring further out, every branch in its own colour. Many people still fit on the poster in readable print.',
+    focusOn: (name) => `Focus on ${name}`,
+    focusHint:
+      'This person’s parents form the middle, and their family gets a lot of room and larger print. Whoever is not in the wheel is listed small below. Select another person in the tree.',
+    wheelPt: (base, focus) =>
+      focus ? `Names at about ${base} pt, in the focus ${focus} pt.` : `Names at about ${base} pt.`,
+    wheelTooMuch: 'The wheel does not fit on the sheet like this. Choose a part or larger paper.',
+    alsoInFamily: 'Also in the family:',
+    familyWith: (name) => `Family with ${name}`,
+    readableClose: ' Easy to read up close.',
+    wheelSmaller: ' It gets larger with a focus, a part of the tree or the directory.',
+    focusTreeHint: 'This person’s family is highlighted in gold. Select another person in the tree.',
+    compactTree: 'Save space',
+    compactTreeHint:
+      'For large families: rows of siblings continue in a second row, people without children stand below each other. The tree uses the height too.',
     kicker: (family) => `${family} family tree`,
     pedigreeOf: (name) => `Pedigree of ${name}`,
     peopleInGenerations: (people, generations) =>

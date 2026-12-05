@@ -351,6 +351,24 @@ export const de = {
       `QR-Poster gespeichert und als JPG geladen. „Drucken“ setzt denselben Code aufs PDF. Link: ${url}`,
     qrFailed: 'Das QR-Poster ließ sich nicht speichern. Bitte noch einmal versuchen.',
     qrCaption: 'Scannen und das Poster aufs Handy holen',
+    styleWheel: 'Familienrad',
+    wheelHint:
+      'Das älteste Paar in der Mitte, jede Generation ein Ring weiter außen, jeder Familienzweig in eigener Farbe. So passen auch viele Personen lesbar aufs Poster.',
+    focusOn: (name: string) => `Schwerpunkt auf ${name}`,
+    focusHint:
+      'Die Mitte bilden die Eltern dieser Person, ihre Familie bekommt viel Platz und größere Schrift. Wer nicht ins Rad gehört, steht klein darunter. Eine andere Person wählst du im Stammbaum aus.',
+    wheelPt: (base: string, focus: string | null) =>
+      focus ? `Namen in etwa ${base} pt, im Schwerpunkt ${focus} pt.` : `Namen in etwa ${base} pt.`,
+    wheelTooMuch: 'Das Rad passt so nicht aufs Blatt. Einen Ausschnitt oder größeres Papier wählen.',
+    alsoInFamily: 'Außerdem in der Familie:',
+    familyWith: (name: string) => `Familie bei ${name}`,
+    readableClose: ' Aus der Nähe gut lesbar.',
+    wheelSmaller: ' Größer wird sie mit Schwerpunkt, mit einem Ausschnitt oder im Verzeichnis.',
+    focusTreeHint:
+      'Die Familie dieser Person wird golden hervorgehoben. Eine andere Person wählst du im Stammbaum aus.',
+    compactTree: 'Platzsparend anordnen',
+    compactTreeHint:
+      'Für große Familien: Geschwisterreihen laufen in einer zweiten Reihe weiter, wer keine Kinder hat, steht untereinander. So nutzt der Baum auch die Höhe.',
     kicker: (family: string) => `Stammbaum ${family}`,
     pedigreeOf: (name: string) => `Ahnentafel von ${name}`,
     peopleInGenerations: (people: number, generations: number) =>
