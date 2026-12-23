@@ -94,6 +94,8 @@ async function main() {
 
 const BUCKET = 'media'
 const ORPHAN_DAYS = 7
+/** QR posters (posters/<token>.jpg) belong to no tree: printed codes lead to them until an admin deletes them */
+const POSTER_FOLDER = 'posters'
 /** Uploaded files are linked as /api/media/<tree>/<file> */
 const MEDIA_PREFIX = '/api/media/'
 
@@ -138,7 +140,7 @@ async function removeOrphanFiles() {
   if (error) throw error
 
   let removed = 0
-  for (const folder of folders.filter((f) => !f.id)) {
+  for (const folder of folders.filter((f) => !f.id && f.name !== POSTER_FOLDER)) {
     const orphans = []
     for (let offset = 0; ; offset += 1000) {
       const { data: files, error: listErr } = await supabase.storage
