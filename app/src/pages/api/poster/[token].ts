@@ -29,7 +29,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(404).end()
     }
     res.setHeader('Content-Type', 'image/jpeg')
-    if (!thumb) res.setHeader('Content-Disposition', 'inline; filename="Stammbaum.jpg"')
+    // A name of its own per poster, so phones do not mix up several saved ones
+    if (!thumb) res.setHeader('Content-Disposition', `inline; filename="Stammbaum-${token.slice(0, 8)}.jpg"`)
     res.setHeader('Cache-Control', CACHE)
     res.setHeader('X-Robots-Tag', 'noindex')
     const size = upstream.headers.get('content-length')

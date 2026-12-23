@@ -29,6 +29,8 @@ const KEEP = [
 const TRASH_DAYS = 30
 /** Unreferenced files younger than this stay: the upload may belong to a form still open */
 const ORPHAN_DAYS = 7
+/** QR posters (posters/<token>.jpg) belong to no tree: printed codes lead to them until an admin deletes them */
+const POSTER_FOLDER = 'posters'
 const BUCKET = 'media'
 /** Uploaded files are linked as /api/media/<tree>/<file> */
 const MEDIA_PREFIX = '/api/media/'
@@ -163,7 +165,7 @@ async function removeOrphanFiles() {
   if (error) throw error
 
   let removed = 0
-  for (const folder of folders.filter((f) => !f.id)) {
+  for (const folder of folders.filter((f) => !f.id && f.name !== POSTER_FOLDER)) {
     const orphans: string[] = []
     for (let offset = 0; ; offset += 1000) {
       const { data: files, error: listErr } = await db.storage.from(BUCKET).list(folder.name, { limit: 1000, offset })

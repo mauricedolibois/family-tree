@@ -5,7 +5,8 @@
 const status = { state: 'current' as string }
 jest.mock('@/lib/schema', () => ({ schemaStatus: async () => status }))
 const from = jest.fn()
-jest.mock('@/lib/supabaseServer', () => ({ getSupaAdmin: () => ({ from }) }))
+const bucket = { list: jest.fn(), remove: jest.fn() }
+jest.mock('@/lib/supabaseServer', () => ({ getSupaAdmin: () => ({ from, storage: { from: () => bucket } }) }))
 
 import { collectPaths, fingerprint, msUntilNext, runDailyJob } from '@/lib/dailyJob'
 
@@ -74,6 +75,49 @@ describe('runDailyJob', () => {
     expect(from).not.toHaveBeenCalled()
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('[daily] skipped'))
     warn.mockRestore()
+  })
+
+  it('removes orphaned tree files but never QR posters', async () => {
+    status.state = 'current'
+    const tree = {
+      id: 't1',
+      data: { members: { a: { id: 'a', profile: { titleImageUrl: '/api/media/t1/used.jpg' } } } },
+    }
+    // Every query resolves to the one tree; its last version equals it, so nothing gets saved
+    from.mockImplementation((table: string) => {
+      let result: unknown = { data: [tree], error: null }
+      const query: Record<string, unknown> = {
+        then: (resolve: (v: unknown) => unknown) => Promise.resolve(result).then(resolve),
+      }
+      for (const name of ['select', 'not', 'is', 'eq', 'order', 'limit', 'range']) query[name] = () => query
+      query.lt = () => {
+        if (table === 'trees') result = { data: [], error: null }
+        return query
+      }
+      query.delete = () => {
+        result = { count: 0, error: null }
+        return query
+      }
+      return query
+    })
+    const old = '2020-01-01T00:00:00Z'
+    const files: Record<string, unknown[]> = {
+      '': [
+        { id: null, name: 'posters' },
+        { id: null, name: 't1' },
+      ],
+      posters: [{ id: '1', name: 'token.jpg', created_at: old }],
+      t1: [
+        { id: '2', name: 'used.jpg', created_at: old },
+        { id: '3', name: 'unused.jpg', created_at: old },
+      ],
+    }
+    bucket.list.mockImplementation(async (folder: string) => ({ data: files[folder], error: null }))
+    bucket.remove.mockResolvedValue({ error: null })
+    const log = jest.spyOn(console, 'log').mockImplementation(() => {})
+    await runDailyJob()
+    expect(bucket.remove.mock.calls).toEqual([[['t1/unused.jpg']]])
+    log.mockRestore()
   })
 
   it('logs errors instead of throwing them', async () => {
