@@ -1,4 +1,4 @@
-import { familyDataFor, peopleNamedIn, suggestQuestions } from '@/family/ask'
+import { contextFor, familyDataFor, peopleNamedIn, suggestQuestions } from '@/family/ask'
 import { buildIndex, type Person, type Tree } from '@/family/model'
 
 const person = (id: string, name: string, childrenIds: string[] = [], profile: Person['profile'] = {}): Person => ({
@@ -56,6 +56,28 @@ describe('questions about the family', () => {
     const data = familyDataFor(ix, 'Wer ist am ältesten?', options)
     expect(data.split('\n')).toHaveLength(4)
     expect(data).not.toContain('Loved bees')
+  })
+
+  test('for jobs and places only those go along', () => {
+    expect(familyDataFor(ix, 'Welche Berufe gab es in der Familie?', options)).toBe('Baker: Karl Alt (Dein Großvater)')
+    expect(familyDataFor(ix, 'What jobs did my ancestors have?', options)).toBe('Baker: Karl Alt (Dein Großvater)')
+  })
+
+  test('many people of one name go along with the basics only', () => {
+    const many = Object.fromEntries(
+      Array.from({ length: 9 }, (_, i) => person(`p${i}`, `P${i} Gross`, [], { comments: 'Long story' })).map((p) => [
+        p.id,
+        p,
+      ]),
+    )
+    const data = familyDataFor(buildIndex({ version: 3, rootId: 'p0', members: many }), 'Wer war Gross?', options)
+    expect(data.split('\n')).toHaveLength(9)
+    expect(data).not.toContain('Long story')
+  })
+
+  test('the size of the context stays the same for usual questions', () => {
+    expect(contextFor(500)).toBe(contextFor(9000))
+    expect(contextFor(30_000)).toBeGreaterThan(contextFor(9000))
   })
 
   test('for "my ancestors" only they go along', () => {

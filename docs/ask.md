@@ -32,14 +32,22 @@ from https pages.
 
 - Only from the tree as the member sees it (`app/src/family/ask.ts`). No database access,
   no tools: it can only answer.
-- Someone is named: that person with notes, plus their ancestors, descendants, spouse
-  and siblings, and the person asking, without notes.
-- "My ancestors" or "my grandparents": the own ancestors, without notes.
-- Nobody is named ("who is the oldest?"): everyone visible, without notes.
+- Someone is named: that person with notes, plus the basics of two generations around
+  them and their siblings.
+- "My ancestors" or "my grandparents": the basics of those ancestors.
+- Jobs or places: only those, each with a few names.
+- Otherwise ("who is the oldest?"): the basics of everyone visible.
 - Never photos, documents, links, accounts or email addresses.
 
 Everything stays on the computer: Ollama's cloud models are not offered. The conversation
 is gone once the chat is closed; only the chosen model is remembered.
+
+## Speed
+
+Most of the waiting is the model reading, so the text is kept short. The model is loaded
+when the chat opens and stays loaded for 30 minutes. `ollama ps` shows whether it runs on
+the graphics card (`100% GPU`) or the much slower processor. A smaller model such as
+`gemma3:1b` is faster but makes more mistakes.
 
 ## Worth knowing
 
