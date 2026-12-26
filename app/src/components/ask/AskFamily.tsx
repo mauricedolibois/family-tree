@@ -1,0 +1,391 @@
+// src/components/ask/AskFamily.tsx
+// "Ask about the family", bottom left on desktop: a deliberately faint sparkle for those
+// who know it, and a small chat. Answers come from a local model in Ollama on the
+// person's own computer (docs/ask.md); the browser talks to it directly, the server of
+// the app is not involved. Ollama is only looked for once the chat is open.
+
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { ArrowUp, Check, ChevronDown, Copy, Sparkle, X } from 'lucide-react'
+import { Answer } from './Answer'
+import { familyDataFor, OLLAMA_URL, suggestQuestions, SYSTEM_PROMPT } from '@/family/ask'
+import { useFamily } from '@/components/app/FamilyProvider'
+import { useView } from '@/components/app/ViewProvider'
+import { Spinner } from '@/components/ui/Spinner'
+import { useI18n } from '@/i18n/I18nProvider'
+
+/** The local models, or what is in the way */
+type Connection = 'checking' | 'not running' | 'not allowed' | string[]
+type Message = { role: 'user' | 'assistant'; content: string }
+type OllamaModel = { name: string; remote_host?: string; remote_model?: string }
+
+const MODEL_KEY = 'stammbaum:fragen:modell'
+const SMALL_MODEL = 'gemma3:4b'
+
+const shortName = (model: string) => model.replace(/:latest$/, '')
+
+async function connect(): Promise<Connection> {
+  try {
+    const res = await fetch(`${OLLAMA_URL}/api/tags`)
+    const { models } = (await res.json()) as { models: OllamaModel[] }
+    // Ollama's cloud models would send the family data away
+    return models.filter((m) => !m.remote_host && !m.remote_model && !/[:-]cloud$/.test(m.name)).map((m) => m.name)
+  } catch {
+    // Refused for this page looks the same as not running; an opaque request tells them apart
+    return fetch(OLLAMA_URL, { mode: 'no-cors' }).then(
+      () => 'not allowed',
+      () => 'not running',
+    )
+  }
+}
+
+/** The pieces of an answer as Ollama writes it: one JSON object per line */
+async function* readAnswer(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
+  const reader = body.getReader()
+  const decoder = new TextDecoder()
+  let rest = ''
+  for (;;) {
+    const { done, value } = await reader.read()
+    rest += done ? '\n' : decoder.decode(value, { stream: true })
+    const lines = rest.split('\n')
+    rest = lines.pop() ?? ''
+    for (const line of lines) {
+      if (!line.trim()) continue
+      const part = JSON.parse(line) as { error?: string; message?: { content?: string } }
+      if (part.error) throw new Error(part.error)
+      if (part.message?.content) yield part.message.content
+    }
+    if (done) return
+  }
+}
+
+export function AskFamily() {
+  const { t } = useI18n()
+  const { birthdays } = useView()
+  const [open, setOpen] = useState(false)
+
+  return (
+    // The list of birthdays takes this corner while it is open
+    <div className={birthdays && !open ? 'hidden' : 'hidden md:block'}>
+      {open ? (
+        <Chat onClose={() => setOpen(false)} />
+      ) : (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-label={t.ask.title}
+          className="absolute bottom-2 left-2 z-10 grid h-7 w-7 place-items-center rounded-full text-ink-faint opacity-50 hover:opacity-100 focus-visible:opacity-100"
+        >
+          <Sparkle className="h-3.5 w-3.5" />
+        </button>
+      )}
+    </div>
+  )
+}
+
+function Chat({ onClose }: { onClose: () => void }) {
+  const { t, locale } = useI18n()
+  const { index } = useFamily()
+  const { meId, selectedId } = useView()
+  const [connection, setConnection] = useState<Connection>('checking')
+  const [chosen, setChosen] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem(MODEL_KEY)
+    } catch {
+      return null
+    }
+  })
+  const [messages, setMessages] = useState<Message[]>([])
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const request = useRef<AbortController | null>(null)
+  const end = useRef<HTMLDivElement | null>(null)
+  const suggestions = useMemo(() => suggestQuestions(index, meId, selectedId), [index, meId, selectedId])
+
+  const models = Array.isArray(connection) ? connection : []
+  const model = chosen && models.includes(chosen) ? chosen : models[0]
+  const ready = !!model
+
+  // Until there is a model, look again every few seconds: it connects by itself
+  useEffect(() => {
+    if (ready) return
+    let timer: ReturnType<typeof setTimeout>
+    let closed = false
+    const look = async () => {
+      const found = await connect()
+      if (closed) return
+      setConnection(found)
+      timer = setTimeout(look, 3000)
+    }
+    void look()
+    return () => {
+      closed = true
+      clearTimeout(timer)
+    }
+  }, [ready])
+
+  // Closing the chat also stops the answer being written
+  useEffect(() => () => request.current?.abort(), [])
+
+  useEffect(() => {
+    end.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [messages, busy, failed])
+
+  const choose = (name: string) => {
+    setChosen(name)
+    try {
+      localStorage.setItem(MODEL_KEY, name)
+    } catch {
+      /* storage unavailable: only for now */
+    }
+  }
+
+  const ask = async (raw: string) => {
+    const question = raw.trim()
+    if (!question || busy) return
+    const before = messages
+    const earlier = before.filter((m) => m.role === 'user').at(-1)?.content
+    const next: Message[] = [...before, { role: 'user', content: question }]
+    const abort = new AbortController()
+    request.current = abort
+    setMessages(next)
+    setText('')
+    setFailed(false)
+    setBusy(true)
+    try {
+      const system = `${SYSTEM_PROMPT}\n\nFamily data:\n${familyDataFor(index, question, { meId, locale, earlier })}`
+      const res = await fetch(`${OLLAMA_URL}/api/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model,
+          messages: [{ role: 'system', content: system }, ...next.slice(-7)],
+          // Enough room for the family data; Ollama would silently cut off the rest
+          options: { temperature: 0.2, num_ctx: Math.min(32_768, Math.max(4096, Math.ceil(system.length / 3) + 2048)) },
+        }),
+        signal: abort.signal,
+      })
+      if (!res.ok || !res.body) throw new Error(`Ollama ${res.status}`)
+      let answer = ''
+      for await (const part of readAnswer(res.body)) {
+        answer += part
+        if (answer.trim()) setMessages([...next, { role: 'assistant', content: answer }])
+      }
+      if (!answer.trim()) throw new Error('empty answer')
+    } catch {
+      if (abort.signal.aborted) return
+      // The question returns to the field; if Ollama was closed, the chat says so
+      setMessages(before)
+      setText(question)
+      setFailed(true)
+      const now = await connect()
+      if (!abort.signal.aborted) setConnection(now)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section
+      aria-label={t.ask.title}
+      onKeyDown={(e) => e.key === 'Escape' && onClose()}
+      className="surface absolute bottom-4 left-3 z-30 flex max-h-[min(520px,calc(100%-2rem))] w-[360px] flex-col rounded-card border border-frame/60 shadow-lifted"
+    >
+      <header className="flex shrink-0 items-center justify-between px-3 pt-2">
+        {/* Choice of the model: an invisible select on top of its name */}
+        <span className="relative flex h-7 min-w-0 items-center gap-1.5 rounded-control px-1.5 text-[13px] text-ink-muted focus-within:bg-canvas-raised focus-within:text-ink hover:text-ink">
+          <Sparkle className="h-3.5 w-3.5 shrink-0" aria-hidden />
+          {ready && (
+            <>
+              <span className="truncate">{shortName(model)}</span>
+              <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden />
+            </>
+          )}
+          {ready && (
+            <select
+              aria-label={t.ask.model}
+              title={t.ask.model}
+              value={model}
+              disabled={busy}
+              onChange={(e) => choose(e.target.value)}
+              className="absolute inset-0 w-full cursor-pointer opacity-0"
+            >
+              {models.map((m) => (
+                <option key={m} value={m}>
+                  {shortName(m)}
+                </option>
+              ))}
+            </select>
+          )}
+        </span>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label={t.ask.close}
+          className="grid h-7 w-7 place-items-center rounded-full text-ink-faint hover:bg-canvas-raised hover:text-ink"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </header>
+
+      {!ready ? (
+        <div className="flex min-h-0 flex-col gap-3 overflow-y-auto px-4 pb-4 pt-1 text-[15px] leading-snug text-ink-muted">
+          <Setup connection={connection} />
+        </div>
+      ) : (
+        <>
+          <div aria-live="polite" className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-4 py-2">
+            {messages.length === 0 && (
+              <>
+                <p className="text-[13px] leading-snug text-ink-muted">{t.ask.privacy}</p>
+                <ul className="flex flex-col items-start gap-1.5 pt-1">
+                  {suggestions.map((s) => {
+                    const question = 'name' in s ? t.ask[s.kind](s.name) : t.ask[s.kind]
+                    return (
+                      <li key={question}>
+                        <button
+                          type="button"
+                          onClick={() => void ask(question)}
+                          className="rounded-control border border-card-rule bg-card px-3 py-1.5 text-left text-[15px] text-ink hover:border-line hover:bg-canvas-raised"
+                        >
+                          {question}
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </>
+            )}
+            {messages.map((m, i) =>
+              m.role === 'user' ? (
+                <p
+                  key={i}
+                  className="ml-8 self-end whitespace-pre-wrap break-words rounded-card bg-accent-soft px-3 py-2 text-[15px] text-ink"
+                >
+                  {m.content}
+                </p>
+              ) : (
+                <Answer key={i} text={m.content} />
+              ),
+            )}
+            {busy && messages.at(-1)?.role === 'user' && (
+              <p role="status" className="flex items-center gap-2 text-[15px] text-ink-muted">
+                <Spinner /> {t.ask.thinking}
+              </p>
+            )}
+            {failed && (
+              <p role="alert" className="text-[15px] text-danger">
+                {t.ask.failed}
+              </p>
+            )}
+            <div ref={end} />
+          </div>
+          <form
+            className="flex shrink-0 items-center gap-2 border-t border-card-rule p-3"
+            onSubmit={(e) => {
+              e.preventDefault()
+              void ask(text)
+            }}
+          >
+            <input
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              maxLength={500}
+              autoFocus
+              aria-label={t.ask.placeholder}
+              placeholder={t.ask.placeholder}
+              className="h-10 min-w-0 flex-1 rounded-control border border-card-rule bg-card px-3 text-[15px] text-ink placeholder:text-ink-faint"
+            />
+            <button
+              type="submit"
+              disabled={busy || !text.trim()}
+              aria-label={t.ask.send}
+              className="grid h-10 w-10 shrink-0 place-items-center rounded-control bg-primary text-on-primary hover:bg-primary-hover disabled:bg-primary/50"
+            >
+              <ArrowUp className="h-[18px] w-[18px]" />
+            </button>
+          </form>
+        </>
+      )}
+    </section>
+  )
+}
+
+/** The one thing still missing */
+function Setup({ connection }: { connection: Connection }) {
+  const { t } = useI18n()
+  if (connection === 'checking') {
+    return (
+      <p role="status" className="flex items-center gap-2">
+        <Spinner /> {t.ask.checking}
+      </p>
+    )
+  }
+  if (Array.isArray(connection)) {
+    return (
+      <>
+        <p>{t.ask.noModel}</p>
+        <Command text={`ollama pull ${SMALL_MODEL}`} />
+      </>
+    )
+  }
+  if (connection === 'not allowed') {
+    return (
+      <>
+        <p>{t.ask.allow}</p>
+        <Command text={allowCommand(navigator.userAgent, window.location.origin)} />
+      </>
+    )
+  }
+  return (
+    <>
+      <p>
+        {t.ask.notRunning}{' '}
+        <a
+          href="https://ollama.com/download"
+          target="_blank"
+          rel="noreferrer"
+          className="font-medium text-accent-deep underline"
+        >
+          {t.ask.getOllama}
+        </a>
+      </p>
+      <p className="text-[13px]">{t.ask.permission}</p>
+    </>
+  )
+}
+
+/** Ollama only answers websites listed in OLLAMA_ORIGINS */
+function allowCommand(userAgent: string, origin: string): string {
+  if (/Windows/.test(userAgent)) return `setx OLLAMA_ORIGINS "${origin}"`
+  if (/Mac/.test(userAgent)) return `launchctl setenv OLLAMA_ORIGINS "${origin}"`
+  return `OLLAMA_ORIGINS="${origin}" ollama serve`
+}
+
+function Command({ text }: { text: string }) {
+  const { t } = useI18n()
+  const [copied, setCopied] = useState(false)
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    } catch {
+      /* the text can still be selected by hand */
+    }
+  }
+  return (
+    <div className="flex items-center gap-1 rounded-control border border-card-rule bg-card py-1 pl-3 pr-1">
+      <code className="min-w-0 flex-1 select-all break-words text-[13px] text-ink">{text}</code>
+      <button
+        type="button"
+        onClick={() => void copy()}
+        aria-label={t.ask.copy}
+        title={t.ask.copy}
+        className="grid h-8 w-8 shrink-0 place-items-center rounded-control text-ink-muted hover:bg-canvas-raised hover:text-ink"
+      >
+        {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+      </button>
+    </div>
+  )
+}

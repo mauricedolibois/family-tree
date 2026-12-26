@@ -100,6 +100,12 @@ Further limits:
   removed for good with backups and files by an admin or after 30 days by the
   daily job.
 
+## Questions about the family
+
+Answered by Ollama on the visitor's own computer ([ask.md](ask.md)). The model has no
+access to the database, the server or an account of the app: the browser passes on a
+text extract of what the member sees anyway. The CSP allows `127.0.0.1:11434` for this.
+
 ## What it does not cover
 
 - Photos someone has already seen may stay in their browser cache for up to a

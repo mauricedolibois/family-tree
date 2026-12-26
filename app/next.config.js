@@ -12,7 +12,8 @@ const contentSecurityPolicy = [
   "img-src 'self' data: blob: https:",
   "media-src 'self' blob: https:",
   "font-src 'self' data:",
-  `connect-src 'self'${isDev ? ' ws:' : ''}`,
+  // Ollama on the visitor's own computer, for questions about the family (docs/ask.md)
+  `connect-src 'self' http://127.0.0.1:11434${isDev ? ' ws:' : ''}`,
   "worker-src 'self'",
   "object-src 'none'",
   "base-uri 'self'",
