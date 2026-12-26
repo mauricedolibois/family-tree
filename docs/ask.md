@@ -8,8 +8,14 @@ when the app runs on Vercel, costs nothing and never passes through the server.
 
 ## Setup (once per computer)
 
-The chat lists these steps, ticks them off and connects by itself afterwards. A web page
-cannot run commands, so step 2 is copied and pasted by hand.
+**Windows:** download the setup file in the chat and double-click it. It installs Ollama
+if missing (`winget`), adds the address of the app to `OLLAMA_ORIGINS`, restarts Ollama
+and loads `gemma3:4b` if there is no model yet. No administrator rights needed. The file is
+made in the browser (`app/src/components/ask/windowsSetup.ts`) and not signed, so the browser
+and Windows warn about it.
+
+**Mac, Linux or by hand:** the chat lists these steps, ticks them off and connects by itself
+afterwards. A web page cannot run commands, so step 2 is copied and pasted.
 
 1. Install Ollama. On Windows and macOS it starts with the computer.
 2. Allow the address of the app, then restart Ollama. On Windows:

@@ -282,9 +282,23 @@ export const fr: Messages = {
     restart: 'Ensuite, quitte Ollama et rouvre-le.',
     loadModel: 'Télécharger le modèle (env. 3 Go)',
     loading: (percent: number) => `Téléchargement du modèle, ${percent} %`,
-    permission:
-      'Si le navigateur demande l’accès à cet appareil, autorise-le. La connexion se fait ensuite toute seule.',
+    permission: 'Si le navigateur demande l’accès à cet appareil, autorise-le.',
     privacy: 'Tout reste sur cet ordinateur. Les réponses peuvent être fausses.',
+    getSetup: 'Télécharger l’installation',
+    warning:
+      'En cas d’avertissement : « Conserver » dans le navigateur, « Informations complémentaires » puis « Exécuter quand même » dans Windows.',
+    waitSetup: 'Patiente. Le chat s’ouvre tout seul.',
+    byHand: 'Plutôt configurer à la main',
+    openSetup: (file: string) => `Double-clique sur le fichier « ${file} ».`,
+    file: {
+      install: 'Installation de Ollama',
+      installByHand: 'Installe Ollama depuis le site web, puis relance ce fichier.',
+      allow: 'Autorisation de votre arbre',
+      restart: 'Nouveau lancement de Ollama',
+      model: 'Chargement du modèle, environ 3 Go. Cela peut prendre du temps.',
+      done: 'C’est fini. Tu peux fermer cette fenêtre et revenir à votre arbre.',
+      failed: 'Cela n’a pas fonctionné. Relance ce fichier.',
+    },
   },
   birthdays: {
     title: 'Prochains anniversaires',

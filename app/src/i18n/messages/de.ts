@@ -286,9 +286,24 @@ export const de = {
     restart: 'Danach Ollama beenden und neu öffnen.',
     loadModel: 'Modell laden (ca. 3 GB)',
     loading: (percent: number) => `Modell lädt, ${percent} %`,
-    permission:
-      'Fragt der Browser nach Zugriff auf dieses Gerät, erlaube ihn. Der Chat verbindet sich dann von selbst.',
+    permission: 'Fragt der Browser nach Zugriff auf dieses Gerät, erlaube ihn.',
     privacy: 'Alles bleibt auf diesem Computer. Antworten können falsch sein.',
+    getSetup: 'Einrichtung herunterladen',
+    warning:
+      'Kommt eine Warnung: im Browser „Behalten“, bei Windows „Weitere Informationen“ und dann „Trotzdem ausführen“.',
+    waitSetup: 'Warten. Der Chat öffnet sich von selbst.',
+    byHand: 'Lieber von Hand einrichten',
+    openSetup: (file: string) => `Datei „${file}“ doppelklicken.`,
+    /** Shown by the setup file for Windows, without accents */
+    file: {
+      install: 'Ollama installieren',
+      installByHand: 'Bitte Ollama von der Webseite installieren und diese Datei danach noch einmal starten.',
+      allow: 'Stammbaum freigeben',
+      restart: 'Ollama neu starten',
+      model: 'Modell laden, ca. 3 GB. Das kann etwas dauern.',
+      done: 'Fertig. Du kannst dieses Fenster schliessen und zum Stammbaum wechseln.',
+      failed: 'Das hat nicht geklappt. Bitte diese Datei noch einmal starten.',
+    },
   },
   birthdays: {
     title: 'Nächste Geburtstage',

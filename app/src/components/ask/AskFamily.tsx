@@ -7,6 +7,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ArrowUp, Check, ChevronDown, Copy, Sparkle, X } from 'lucide-react'
 import { Answer } from './Answer'
+import { SETUP_FILE, windowsSetup } from './windowsSetup'
 import { familyDataFor, OLLAMA_URL, suggestQuestions, SYSTEM_PROMPT } from '@/family/ask'
 import { useFamily } from '@/components/app/FamilyProvider'
 import { useView } from '@/components/app/ViewProvider'
@@ -314,11 +315,16 @@ function Chat({ onClose }: { onClose: () => void }) {
   )
 }
 
-/** All steps at once, ticked off as they are done. The commands have to be run by hand; the model loads from here. */
+/**
+ * All steps at once, ticked off as they are done. On Windows a setup file does the work;
+ * elsewhere, or if preferred, the command is run by hand and the model loads from here.
+ */
 function Setup({ connection }: { connection: Connection }) {
   const { t } = useI18n()
   const [percent, setPercent] = useState<number | null>(null)
   const [failed, setFailed] = useState(false)
+  const [byHand, setByHand] = useState(() => !/Windows/.test(navigator.userAgent))
+  const [saved, setSaved] = useState(false)
   const request = useRef<AbortController | null>(null)
   useEffect(() => () => request.current?.abort(), [])
 
@@ -331,6 +337,46 @@ function Setup({ connection }: { connection: Connection }) {
   }
   const allowed = Array.isArray(connection)
   const running = connection !== 'not running'
+
+  if (!byHand && (saved || !allowed)) {
+    const save = () => {
+      const file = new Blob([windowsSetup(window.location.origin, SMALL_MODEL, t.ask.file)], { type: 'text/plain' })
+      const link = document.createElement('a')
+      link.href = URL.createObjectURL(file)
+      link.download = SETUP_FILE
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(link.href), 10_000)
+      setSaved(true)
+    }
+    return (
+      <>
+        <ol className="flex flex-col gap-3">
+          <Step n={1} done={saved}>
+            <Button size="sm" variant={saved ? 'secondary' : 'primary'} onClick={save}>
+              {t.ask.getSetup}
+            </Button>
+          </Step>
+          <Step n={2} done={allowed}>
+            <p className="text-ink">{t.ask.openSetup(SETUP_FILE)}</p>
+            <p className="text-[13px]">{t.ask.warning}</p>
+          </Step>
+          <Step n={3} done={false}>
+            <p className="flex items-center gap-2 text-ink">
+              {saved && <Spinner />} {t.ask.waitSetup}
+            </p>
+            <p className="text-[13px]">{t.ask.permission}</p>
+          </Step>
+        </ol>
+        <button
+          type="button"
+          onClick={() => setByHand(true)}
+          className="self-start text-[13px] text-ink-faint underline"
+        >
+          {t.ask.byHand}
+        </button>
+      </>
+    )
+  }
 
   // Stopped halfway, Ollama carries on from there next time
   const pull = async () => {
