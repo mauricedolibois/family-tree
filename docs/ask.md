@@ -8,7 +8,8 @@ when the app runs on Vercel, costs nothing and never passes through the server.
 
 ## Setup (once per computer)
 
-The chat shows the step that is missing and connects by itself afterwards.
+The chat lists these steps, ticks them off and connects by itself afterwards. A web page
+cannot run commands, so step 2 is copied and pasted by hand.
 
 1. Install Ollama. On Windows and macOS it starts with the computer.
 2. Allow the address of the app, then restart Ollama. On Windows:
@@ -16,7 +17,7 @@ The chat shows the step that is missing and connects by itself afterwards.
    `launchctl setenv OLLAMA_ORIGINS "https://tree.example.org"` (lasts until the next
    restart of the Mac). Linux: see the [Ollama FAQ](https://docs.ollama.com/faq).
    An existing value is replaced; separate several addresses with commas.
-3. Download a model, e.g. `ollama pull gemma3:4b`. With several, choose one at the top of the chat.
+3. Download a model: the button in the chat loads `gemma3:4b`, or any other with `ollama pull`. With several, choose one at the top of the chat.
 
 Chrome may ask once whether the page may reach this device. Safari blocks such requests
 from https pages.

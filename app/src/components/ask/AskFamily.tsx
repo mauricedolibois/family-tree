@@ -4,12 +4,13 @@
 // person's own computer (docs/ask.md); the browser talks to it directly, the server of
 // the app is not involved. Ollama is only looked for once the chat is open.
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ArrowUp, Check, ChevronDown, Copy, Sparkle, X } from 'lucide-react'
 import { Answer } from './Answer'
 import { familyDataFor, OLLAMA_URL, suggestQuestions, SYSTEM_PROMPT } from '@/family/ask'
 import { useFamily } from '@/components/app/FamilyProvider'
 import { useView } from '@/components/app/ViewProvider'
+import { Button } from '@/components/ui/Button'
 import { Spinner } from '@/components/ui/Spinner'
 import { useI18n } from '@/i18n/I18nProvider'
 
@@ -38,9 +39,12 @@ async function connect(): Promise<Connection> {
   }
 }
 
-/** The pieces of an answer as Ollama writes it: one JSON object per line */
-async function* readAnswer(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
-  const reader = body.getReader()
+type Part = { error?: string; message?: { content?: string }; total?: number; completed?: number }
+
+/** What Ollama writes while it works: one JSON object per line */
+async function* readParts(res: Response): AsyncGenerator<Part> {
+  if (!res.ok || !res.body) throw new Error(`Ollama ${res.status}`)
+  const reader = res.body.getReader()
   const decoder = new TextDecoder()
   let rest = ''
   for (;;) {
@@ -50,9 +54,9 @@ async function* readAnswer(body: ReadableStream<Uint8Array>): AsyncGenerator<str
     rest = lines.pop() ?? ''
     for (const line of lines) {
       if (!line.trim()) continue
-      const part = JSON.parse(line) as { error?: string; message?: { content?: string } }
+      const part = JSON.parse(line) as Part
       if (part.error) throw new Error(part.error)
-      if (part.message?.content) yield part.message.content
+      yield part
     }
     if (done) return
   }
@@ -165,10 +169,9 @@ function Chat({ onClose }: { onClose: () => void }) {
         }),
         signal: abort.signal,
       })
-      if (!res.ok || !res.body) throw new Error(`Ollama ${res.status}`)
       let answer = ''
-      for await (const part of readAnswer(res.body)) {
-        answer += part
+      for await (const part of readParts(res)) {
+        answer += part.message?.content ?? ''
         if (answer.trim()) setMessages([...next, { role: 'assistant', content: answer }])
       }
       if (!answer.trim()) throw new Error('empty answer')
@@ -311,9 +314,14 @@ function Chat({ onClose }: { onClose: () => void }) {
   )
 }
 
-/** The one thing still missing */
+/** All steps at once, ticked off as they are done. The commands have to be run by hand; the model loads from here. */
 function Setup({ connection }: { connection: Connection }) {
   const { t } = useI18n()
+  const [percent, setPercent] = useState<number | null>(null)
+  const [failed, setFailed] = useState(false)
+  const request = useRef<AbortController | null>(null)
+  useEffect(() => () => request.current?.abort(), [])
+
   if (connection === 'checking') {
     return (
       <p role="status" className="flex items-center gap-2">
@@ -321,37 +329,84 @@ function Setup({ connection }: { connection: Connection }) {
       </p>
     )
   }
-  if (Array.isArray(connection)) {
-    return (
-      <>
-        <p>{t.ask.noModel}</p>
-        <Command text={`ollama pull ${SMALL_MODEL}`} />
-      </>
-    )
+  const allowed = Array.isArray(connection)
+  const running = connection !== 'not running'
+
+  // Stopped halfway, Ollama carries on from there next time
+  const pull = async () => {
+    const abort = new AbortController()
+    request.current = abort
+    setFailed(false)
+    setPercent(0)
+    try {
+      const res = await fetch(`${OLLAMA_URL}/api/pull`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: SMALL_MODEL }),
+        signal: abort.signal,
+      })
+      // The model itself comes first and is by far the largest part
+      for await (const { total, completed } of readParts(res)) {
+        if (total) setPercent((p) => Math.max(p ?? 0, Math.floor(((completed ?? 0) / total) * 100)))
+      }
+    } catch {
+      if (abort.signal.aborted) return
+      setFailed(true)
+      setPercent(null)
+    }
   }
-  if (connection === 'not allowed') {
-    return (
-      <>
-        <p>{t.ask.allow}</p>
-        <Command text={allowCommand(navigator.userAgent, window.location.origin)} />
-      </>
-    )
-  }
+
   return (
     <>
-      <p>
-        {t.ask.notRunning}{' '}
-        <a
-          href="https://ollama.com/download"
-          target="_blank"
-          rel="noreferrer"
-          className="font-medium text-accent-deep underline"
-        >
-          {t.ask.getOllama}
-        </a>
-      </p>
-      <p className="text-[13px]">{t.ask.permission}</p>
+      <ol className="flex flex-col gap-3">
+        <Step n={1} done={running}>
+          <a
+            href="https://ollama.com/download"
+            target="_blank"
+            rel="noreferrer"
+            className="font-medium text-accent-deep underline"
+          >
+            {t.ask.getOllama}
+          </a>
+        </Step>
+        <Step n={2} done={allowed}>
+          <p>{t.ask.allow}</p>
+          <Command text={allowCommand(navigator.userAgent, window.location.origin)} />
+          <p>{t.ask.restart}</p>
+        </Step>
+        <Step n={3} done={false}>
+          {percent === null ? (
+            <Button size="sm" disabled={!allowed} onClick={() => void pull()}>
+              {t.ask.loadModel}
+            </Button>
+          ) : (
+            <p role="status" className="flex items-center gap-2">
+              <Spinner /> {t.ask.loading(percent)}
+            </p>
+          )}
+          {failed && (
+            <p role="alert" className="text-danger">
+              {t.ask.failed}
+            </p>
+          )}
+        </Step>
+      </ol>
+      {!running && <p className="text-[13px]">{t.ask.permission}</p>}
     </>
+  )
+}
+
+function Step({ n, done, children }: { n: number; done: boolean; children: ReactNode }) {
+  return (
+    <li className="flex gap-2.5">
+      <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full border border-card-rule text-[13px]">
+        {done ? <Check className="h-3.5 w-3.5 text-accent-deep" /> : n}
+      </span>
+      {/* What is done needs no more explanation */}
+      <div className={done ? 'min-w-0 flex-1 opacity-50' : 'flex min-w-0 flex-1 flex-col items-stretch gap-1.5'}>
+        {done && Array.isArray(children) ? children[0] : children}
+      </div>
+    </li>
   )
 }
 
