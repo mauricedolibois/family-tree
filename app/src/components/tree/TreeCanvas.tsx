@@ -18,6 +18,7 @@ import { LineScopeCard } from './LineScopeCard'
 import { Minimap, type ViewState } from './Minimap'
 import { RelationCard } from '@/components/relation/RelationCard'
 import { BirthdaysCard } from '@/components/birthdays/BirthdaysCard'
+import { AskFamily } from '@/components/ask/AskFamily'
 import { useI18n } from '@/i18n/I18nProvider'
 import { BUTTON_FACTOR, useWheelZoom, zoomBy } from './zoom'
 
@@ -346,6 +347,8 @@ export function TreeCanvas() {
           </p>
         </div>
       )}
+
+      <AskFamily />
 
       {/* Map and zoom in one panel: on desktop the map on top and the buttons in a row
           below it, on phones (no map) the buttons stacked */}
