@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ArrowUp, Check, ChevronDown, Copy, Sparkle, X } from 'lucide-react'
 import { Answer } from './Answer'
 import { SETUP_FILE, windowsSetup } from './windowsSetup'
-import { familyDataFor, OLLAMA_URL, suggestQuestions, SYSTEM_PROMPT } from '@/family/ask'
+import { contextFor, familyDataFor, OLLAMA_URL, SMALL_CONTEXT, suggestQuestions, SYSTEM_PROMPT } from '@/family/ask'
 import { useFamily } from '@/components/app/FamilyProvider'
 import { useView } from '@/components/app/ViewProvider'
 import { Button } from '@/components/ui/Button'
@@ -60,6 +60,27 @@ async function* readParts(res: Response): AsyncGenerator<Part> {
       yield part
     }
     if (done) return
+  }
+}
+
+/** The model stays loaded this long after the last question */
+const KEEP_ALIVE = '30m'
+
+const post = (path: string, body: object, signal?: AbortSignal) =>
+  fetch(`${OLLAMA_URL}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal,
+  })
+
+/** Models that think first would take many times longer; those can be told not to */
+async function thinks(model: string): Promise<boolean> {
+  try {
+    const { capabilities } = (await (await post('/api/show', { model })).json()) as { capabilities?: string[] }
+    return !!capabilities?.includes('thinking')
+  } catch {
+    return false
   }
 }
 
@@ -129,6 +150,14 @@ function Chat({ onClose }: { onClose: () => void }) {
     }
   }, [ready])
 
+  // Load the model as soon as the chat is open, not only with the first question
+  useEffect(() => {
+    if (!model) return
+    post('/api/generate', { model, keep_alive: KEEP_ALIVE, options: { num_ctx: SMALL_CONTEXT } }).catch(() => {
+      /* the first question then loads it */
+    })
+  }, [model])
+
   // Closing the chat also stops the answer being written
   useEffect(() => () => request.current?.abort(), [])
 
@@ -159,17 +188,20 @@ function Chat({ onClose }: { onClose: () => void }) {
     setBusy(true)
     try {
       const system = `${SYSTEM_PROMPT}\n\nFamily data:\n${familyDataFor(index, question, { meId, locale, earlier })}`
-      const res = await fetch(`${OLLAMA_URL}/api/chat`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      // The question and answer before are enough for "and his parents?"
+      const talk = next.slice(-3)
+      const chars = system.length + talk.reduce((sum, m) => sum + m.content.length, 0)
+      const res = await post(
+        '/api/chat',
+        {
           model,
-          messages: [{ role: 'system', content: system }, ...next.slice(-7)],
-          // Enough room for the family data; Ollama would silently cut off the rest
-          options: { temperature: 0.2, num_ctx: Math.min(32_768, Math.max(4096, Math.ceil(system.length / 3) + 2048)) },
-        }),
-        signal: abort.signal,
-      })
+          messages: [{ role: 'system', content: system }, ...talk],
+          keep_alive: KEEP_ALIVE,
+          ...((await thinks(model)) && { think: false }),
+          options: { temperature: 0.2, num_ctx: contextFor(chars), num_predict: 300 },
+        },
+        abort.signal,
+      )
       let answer = ''
       for await (const part of readParts(res)) {
         answer += part.message?.content ?? ''
@@ -385,12 +417,7 @@ function Setup({ connection }: { connection: Connection }) {
     setFailed(false)
     setPercent(0)
     try {
-      const res = await fetch(`${OLLAMA_URL}/api/pull`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: SMALL_MODEL }),
-        signal: abort.signal,
-      })
+      const res = await post('/api/pull', { model: SMALL_MODEL }, abort.signal)
       // The model itself comes first and is by far the largest part
       for await (const { total, completed } of readParts(res)) {
         if (total) setPercent((p) => Math.max(p ?? 0, Math.floor(((completed ?? 0) / total) * 100)))
